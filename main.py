@@ -12,12 +12,7 @@ from algo import (
     PathNotFoundError as PathfinderError,
 )
 from parser import Parser
-from terminal import (
-    print_turn,
-    print_turn_count,
-    print_capacity_line,
-    error_print,
-)
+from terminal import Out_put
 import argparse
 import sys
 
@@ -31,7 +26,7 @@ class Simulator:
         parser = argparse.ArgumentParser(
             description=("Design an efficient drone routing"
                          " system that navigates multiple drones"),
-            usage=("uv run python3 -m src <path to a map file>"
+            usage=("python3 main.py <path to a map file>"
                    " [--visual text or pygame]")
         )
         parser.add_argument(
@@ -43,10 +38,6 @@ class Simulator:
             default="text",
             help="Display mode: plain-text turn log (default) or a pygame"
             " graphical simulation.")
-        parser.add_argument(
-                    "--capacity-info",
-                    action="store_true"
-                )
         parser.add_argument(
             "--bg-dir",
             default=None,
@@ -67,20 +58,20 @@ class Simulator:
         return parser.parse_args()
 
     def args(self) -> tuple[
-            dict[str, Zone], int, str, bool, str | None, float, bool]:
+            dict[str, Zone], int, str, str | None, float, bool]:
         """Read the CLI arguments and parse the resulting map file.
 
         Returns:
             A tuple of (zones indexed by name, number of drones to route,
-            the requested visual mode ('text' or 'pygame'), whether
-            --capacity-info was requested, the background image folder for
-            pygame mode, and the per-turn animation duration in seconds).
+            the requested visual mode ('text' or 'pygame'), the background
+            image folder for pygame mode, the per-turn animation duration
+            in seconds, and whether to autoplay the pygame replay).
         """
         parser: Parser = Parser()
         args: argparse.Namespace = self.map_path_flag()
         map_path: str = args.map_path
         zones, nb_drones = parser.file_parser(map_path)
-        return (zones, nb_drones, args.visual, bool(args.capacity_info),
+        return (zones, nb_drones, args.visual,
                 args.bg_dir, args.speed, bool(args.autoplay))
 
     @staticmethod
@@ -130,7 +121,6 @@ class Simulator:
         zones: dict[str, Zone],
         nb_drones: int,
         visual: str = "text",
-        capacity_info: bool = False,
         bg_dir: str | None = None,
             speed: float = 1.1,
             autoplay: bool = False) -> None:
@@ -182,20 +172,15 @@ class Simulator:
                 timed_path = pathfinder.shortest_path(
                     start_zone.name, end_zone.name, agenda, conn_agenda)
             except PathfinderError as e:
-                error_print(f"Unable to find a path "
-                            f"for drone {drone_id}! ({e})")
+                Out_put.error_print(f"Unable to find a path "
+                                    f"for drone {drone_id}! ({e})")
                 sys.exit(1)
-
-            # (zone_name, tick) -> (Zone, lap); tick already accounts for
-            # every movement cost AND every wait the capacity-aware
-            # pathfinder needed to insert.
             path: list[tuple[Zone, int]] = [
                 (zones[name], tick) for name, tick in timed_path
             ]
 
             agenda, conn_agenda = self.book_a_spot(
                 path, drone_id, agenda, conn_agenda)
-            # expand to full tick-by-tick timeline
             full_timeline_path: list[Zone] = []
             for i in range(len(path)):
                 zone, lap = path[i]
@@ -215,14 +200,6 @@ class Simulator:
                 full_timeline_path.append(zone)
             drones.append(Drone(drone_id, full_timeline_path))
         max_len = max(len(d.path_to_follow) for d in drones)
-
-        if visual == "pygame":
-            from visual_pygame import VisualPygame
-            visual_pygame: VisualPygame = VisualPygame(
-                bg_dir=bg_dir, seconds_per_turn=speed, autoplay=autoplay)
-            visual_pygame.run_pygame_visual(zones, drones, max_len)
-            return
-
         total_turns = 0
         for global_lap in range(1, max_len):
             moves = []
@@ -233,39 +210,25 @@ class Simulator:
                     if curr_zone.name != prev_zone.name:
                         moves.append(f"D{d.drone_id}-{curr_zone.name}")
             total_turns = global_lap
-            if capacity_info:
-                for z in zones.values():
-                    if z.role not in ("start_hub", "end_hub"):
-                        used_z = len(agenda.get((z.name, global_lap), []))
-                        print_capacity_line(
-                            f"{z.name}: {used_z}/{z.max_drones} drones")
-                seen_conns = set()
-                for z in zones.values():
-                    for conn in z.connections:
-                        pair = tuple(sorted([
-                            conn.zone_a.name, conn.zone_b.name]))
-                        if pair not in seen_conns:
-                            seen_conns.add(pair)
-                            used_c = len(conn_agenda.get((pair[0], pair[1],
-                                                          global_lap), []))
-                            print_capacity_line(
-                                f"Connection {pair[0]}-{pair[1]}: "
-                                f"{used_c}/{conn.max_link_capacity} "
-                                "capacity used")
-            else:
-                print_turn(moves)
-        print_turn_count(total_turns)
+            Out_put.print_turn(moves)
+        Out_put.print_turn_count(total_turns)
+        if visual == "pygame":
+            from visual_pygame import VisualPygame
+            visual_pygame: VisualPygame = VisualPygame(
+                bg_dir=bg_dir, seconds_per_turn=speed, autoplay=autoplay)
+            visual_pygame.run_pygame_visual(zones, drones, max_len)
+            return
 
 
 if __name__ == "__main__":
     try:
         simulator = Simulator()
-        (zones, nb_drones, visual, capacity_info,
+        (zones, nb_drones, visual,
          bg_dir, speed, autoplay) = simulator.args()
-        simulator.fly_in(zones, nb_drones, visual, capacity_info,
+        simulator.fly_in(zones, nb_drones, visual,
                          bg_dir, speed, autoplay)
     except KeyboardInterrupt as e:
-        error_print(str(e) or "Interrupted by user.")
+        Out_put.error_print(str(e) or "Interrupted by user.")
     except Exception as e:
-        error_print(str(e))
+        Out_put.error_print(str(e))
         sys.exit(1)

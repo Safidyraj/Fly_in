@@ -43,15 +43,17 @@ ZONE_COSTS: dict[str, int] = {
 BLOCKED_ZONE_TYPE = "blocked"
 PRIORITY_ZONE_TYPE = "priority"
 
-# Tiny tie-breaking bonus (never changes the integer turn count) so that,
+""" Tiny tie-breaking bonus (never changes the integer turn count) so that,
 # among several equally-cheap routes, the search prefers the one that
 # passes through 'priority' zones, as requested by the map design.
+"""
 _PRIORITY_BIAS = 0.0
 
-# Hard safety cap on how many turns a single-drone search is allowed to
+"""# Hard safety cap on how many turns a single-drone search is allowed to
 # explore. Generous enough for every provided map (including 25-drone
 # capacity chains) while still preventing runaway search on a malformed
 # or genuinely unsolvable map.
+"""
 DEFAULT_MAX_HORIZON = 2000
 
 
@@ -229,7 +231,7 @@ class Pathfinder:
 
             current_g = g_score[state]
 
-            # --- Option 1: wait one turn in place -----------------------
+            """ Option 1: wait one turn in place """
             wait_state = (zone_name, tick + 1)
             if wait_state not in closed and self._zone_has_room(
                 zone_name, tick + 1, agenda
@@ -245,7 +247,7 @@ class Pathfinder:
                     counter,
                 )
 
-            # --- Option 2: move to a neighboring zone --------------------
+            """ Option 2: move to a neighboring zone """
             for connection in self._graph.neighbors(zone_name):
                 neighbor_name = connection.other(zone_name)
                 neighbor_zone = self._graph.zones[neighbor_name]
@@ -292,7 +294,7 @@ class Pathfinder:
             f"'{end}' within {max_horizon} turns."
         )
 
-    # Internals
+    """ Internals """
     @staticmethod
     def _relax(
         state: tuple[str, int],
@@ -395,27 +397,3 @@ class Pathfinder:
             path.append(current)
         path.reverse()
         return path
-
-
-if __name__ == "__main__":
-    # Small manual example matching the sample map from the subject.
-    graph = Graph()
-    graph.add_zone(Zone("hub", 0, 0, "normal", max_drones=float("inf")))
-    graph.add_zone(Zone("goal", 10, 10, "normal", max_drones=float("inf")))
-    graph.add_zone(Zone("roof1", 3, 4, "restricted"))
-    graph.add_zone(Zone("roof2", 6, 2, "normal"))
-    graph.add_zone(Zone("corridorA", 4, 3, "priority", max_drones=2))
-    graph.add_zone(Zone("tunnelB", 7, 4, "normal"))
-    graph.add_zone(Zone("obstacleX", 5, 5, "blocked"))
-
-    graph.add_connection(Connection("hub", "roof1"))
-    graph.add_connection(Connection("hub", "corridorA"))
-    graph.add_connection(Connection("roof1", "roof2"))
-    graph.add_connection(Connection("roof2", "goal"))
-    graph.add_connection(Connection("corridorA", "tunnelB",
-                                    max_link_capacity=2))
-    graph.add_connection(Connection("tunnelB", "goal"))
-
-    pathfinder = Pathfinder(graph)
-    result = pathfinder.shortest_path("hub", "goal")
-    print("Path:", " -> ".join(f"{name}@{tick}" for name, tick in result))

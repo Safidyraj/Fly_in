@@ -5,8 +5,8 @@ start_hub: start -1 0 [color=blue]
 
 hub: waypoint1 1 0 [color=white]
 hub: waypoint2 2 0 [color=blue]
-end_hub: goal 3 0 [color=red]
+end_hub: goal 3 0 [color=red max_drones=he]
 
-connection: start-waypoint1
+connection: start-waypoint1 [max_link_capacity=5]
 connection: waypoint1-waypoint2
 connection: waypoint2-goal

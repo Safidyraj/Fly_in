@@ -16,9 +16,7 @@ run:
 	$(PYTHON) main.py maps/easy/01_linear_path.txt
 
 run-visual:
-	$(PYTHON) main.py maps/easy/01_linear_path.txt --visual pygame
-
-make-visual: run-visual
+	$(PYTHON) main.py maps/medium/02_circular_loop.txt --visual pygame
 
 visual: run-visual
 
@@ -34,10 +32,14 @@ benchmark:
 clean:
 	find . -type d \( -name "__pycache__" -o -name ".mypy_cache" -o -name ".pytest_cache" \) -exec rm -rf {} + 2>/dev/null; true
 
+fclean:
+	rm -rf flyin .venv
+
 lint:
 	flake8 . --exclude='.venv,flyin,__pycache__'
 	mypy . --exclude '^(flyin|\.venv)/' --warn-return-any --warn-unused-ignores --ignore-missing-imports --disallow-untyped-defs --check-untyped-defs
-
 lint-strict:
 	flake8 . --exclude='.venv,flyin,__pycache__'
-	mypy . --exclude '^(flyin|\.venv)/' --strict --ignore-missing-imports --disallow-untyped-defs --check-untyped-defs
+	mypy . --exclude '^(flyin|\.venv)/' --strict --ignore-missing-imports
+
+.PHONY: install run run-visual debug benchmark clean fclean lint lint-strict

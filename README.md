@@ -40,11 +40,15 @@ make install
 This creates a virtual environment named `flyin` and installs the Python dependencies used by the simulator.
 
 ### Run the simulator
+Enter to the virtual environnment:
 
+```bash
+source flyin/bin/activate
+```
 Run a predefined example map:
 
 ```bash
-make run
+make run or python main.py maps/easy/01_linear_path.txt
 ```
 
 Run the same scenario with the graphical visualizer:
@@ -87,7 +91,7 @@ connection: waypoint2-goal
 
 Zoning and connection metadata can include properties such as color, max capacity, and zone type. The parser validates these values before routing begins.
 
-## Algorithm and implementation strategy
+## Algorithm explanation
 
 ### Core idea
 
@@ -187,11 +191,11 @@ connection: waypoint2-goal
 ### Output
 
 ```text
-Total turns: 4
 D1-waypoint1
 D1-waypoint2 D2-waypoint1
 D1-goal D2-waypoint2
 D2-goal
+Total turns: 4
 ```
 
 This output shows the scheduled progression over time. At each turn, the simulator reports which drones move to which zone, preserving the timing constraints and ensuring that no capacity limits are exceeded.
@@ -227,7 +231,6 @@ AI was not used to replace the core algorithm design or the final decision-makin
 ## Repository structure
 
 ```text
-fly-in-optimized/
 ├── algo.py
 ├── file_parser.py
 ├── main.py

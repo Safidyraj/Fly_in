@@ -6,6 +6,9 @@ The backdrop is a rotating set of images loaded from an `assets/backgrounds`
 folder (shipped with a handful of generated themes) -- drop extra .png/.jpg
 files in that folder and they join the rotation automatically.
 
+Nodes and drones automatically shrink on large / dense maps so that the
+connections and the drone paths always stay visible.
+
 Controls:
     SPACE       pause / resume
     LEFT/RIGHT  step one turn back / forward (also works while paused)
@@ -57,17 +60,17 @@ HUD_BG = (18, 18, 24, 190)
 PANEL_TEXT = (235, 235, 240)
 PANEL_DIM = (170, 170, 180)
 
-# Keycap styling for the on-screen control legend.
+""" Keycap styling for the on-screen control legend."""
 KEYCAP_FACE = (245, 246, 250)
 KEYCAP_EDGE = (120, 124, 140)
 KEYCAP_SHADOW = (30, 32, 42)
 KEYCAP_LABEL = (24, 26, 34)
 KEYCAP_FLASH = (120, 240, 170)
 KEYCAP_MIN_WIDTH = 26
-KEYCAP_PADDING = 18  # horizontal padding, both sides combined
+KEYCAP_PADDING = 18
 
-# (keycap labels, description). Used for both the bottom bar and the
-# full help overlay so the two can never drift apart.
+""" (keycap labels, description). Used for both the bottom bar and the
+full help overlay so the two can never drift apart. """
 CONTROLS: List[Tuple[List[str], str]] = [
     (["SPACE"], "Pause / Play"),
     (["\u2190", "\u2192"], "Step one turn"),
@@ -78,7 +81,7 @@ CONTROLS: List[Tuple[List[str], str]] = [
     (["ESC"], "Quit"),
 ]
 
-# Which keycap lights up when a given pygame key is pressed.
+""" Which keycap lights up when a given pygame key is pressed."""
 KEY_NAMES: Dict[int, str] = {
     pygame.K_SPACE: "SPACE",
     pygame.K_RIGHT: "\u2192",
@@ -95,34 +98,53 @@ KEY_NAMES: Dict[int, str] = {
 }
 
 
-# ---- Small helpers -----------------------------------------------------
+class VisualUtils:
+    """Pure drawing and interpolation helpers for Pygame."""
 
-def _ease_in_out(t: float) -> float:
-    """Smooth-step easing used for drone interpolation between two ticks."""
-    return t * t * (3.0 - 2.0 * t)
+    @staticmethod
+    def ease_in_out(t: float) -> float:
+        """Smooth-step easing used for drone interpolation."""
+        return t * t * (3.0 - 2.0 * t)
 
+    @staticmethod
+    def lerp(a: Point, b: Point, t: float) -> Point:
+        """Linear interpolation between two points."""
+        return (a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t)
 
-def _lerp(a: Point, b: Point, t: float) -> Point:
-    """Linear interpolation between two points (t=0 -> a, t=1 -> b)."""
-    return (a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t)
+    @staticmethod
+    def fill_alpha(
+        screen: pygame.Surface,
+        rect: pygame.Rect,
+        color: Tuple[int, int, int, int],
+    ) -> None:
+        """Fill `rect` with a semi-transparent RGBA color."""
+        surf = pygame.Surface(rect.size, pygame.SRCALPHA)
+        surf.fill(color)
+        screen.blit(surf, rect.topleft)
 
+    @staticmethod
+    def keycap_width(font: pygame.font.Font, label: str) -> int:
+        """Return the width in pixels of a keycap."""
+        return int(max(
+            font.size(label)[0] + KEYCAP_PADDING,
+            KEYCAP_MIN_WIDTH,
+        ))
 
-def _fill_alpha(screen: pygame.Surface, rect: pygame.Rect,
-                color: Tuple[int, int, int, int]) -> None:
-    """Fill `rect` with a semi-transparent RGBA colour."""
-    surf = pygame.Surface(rect.size, pygame.SRCALPHA)
-    surf.fill(color)
-    screen.blit(surf, rect.topleft)
-
-
-def _keycap_width(font: pygame.font.Font, label: str) -> int:
-    """Width in pixels of a keycap showing `label`."""
-    return int(max(font.size(label)[0] + KEYCAP_PADDING, KEYCAP_MIN_WIDTH))
+    @staticmethod
+    def _control_row_width(
+        entries: list[tuple[list[str], str, int]],
+        gap_entries: int,
+    ) -> int:
+        """Compute the total width of a control-bar row."""
+        return int(
+            sum(entry[2] for entry in entries)
+            + gap_entries * (len(entries) - 1)
+        )
 
 
 @dataclass
 class Fonts:
-    """The four fonts used by the visual, bundled to shorten signatures."""
+    """The four fonts used by the visual."""
 
     normal: pygame.font.Font
     small: pygame.font.Font
@@ -143,7 +165,7 @@ class PlayerState:
     help_timer: float = 0.0
     bg_index: int = 0
     prev_bg_index: int = 0
-    # Starts "infinite" so no crossfade plays on the very first frame.
+    """ Starts "infinite" so no crossfade plays on the very first frame."""
     bg_timer: float = math.inf
     flashes: Dict[str, float] = field(default_factory=dict)
 
@@ -154,7 +176,10 @@ class VisualPygame:
     WIDTH, HEIGHT = 1280, 800
     MARGIN = 110
     ZONE_RADIUS = 26
+    ZONE_RADIUS_MIN = 6
     DRONE_RADIUS = 9
+    DRONE_RADIUS_MIN = 4
+    COMPACT_SCALE = 0.6
     SECONDS_PER_TURN_DEFAULT = 1.1
     BG_CROSSFADE_SECONDS = 0.9
     BG_TURNS_PER_IMAGE = 6
@@ -183,7 +208,7 @@ class VisualPygame:
             seconds_per_turn or self.SECONDS_PER_TURN_DEFAULT)
         self.autoplay = autoplay
 
-    # ---- Background handling ---------------------------------------------
+    """ ---- Background handling ---------------------------------"""
 
     def _load_backgrounds(self) -> List[pygame.Surface]:
         """Load every image in `bg_dir`, scaled to the window size.
@@ -240,8 +265,7 @@ class VisualPygame:
         screen.blit(current, (0, 0))
         current.set_alpha(255)
 
-    # ---- Layout ----------------------------------------------------------
-
+    """ ---- Layout -----------------------------------------------------"""
     def _compute_layout(self, zones: Dict[str, Zone]) -> Dict[str, Point]:
         """Map every zone's grid (x, y) to a screen position.
 
@@ -254,7 +278,7 @@ class VisualPygame:
         span_y = max(max(ys) - min_y, 1)
 
         playable_w = self.WIDTH - 2 * self.MARGIN
-        playable_h = self.HEIGHT - 2 * self.MARGIN - 70  # leave room for HUD
+        playable_h = self.HEIGHT - 2 * self.MARGIN - 70
 
         return {
             z.name: (
@@ -263,6 +287,26 @@ class VisualPygame:
             )
             for z in zones.values()
         }
+
+    def _compute_scale(self, positions: Dict[str, Point]) -> float:
+        """Return a 0..1 factor shrinking nodes when the map is dense.
+
+        It is based on the smallest distance between two zones, so that
+        circles never overlap and the connections stay visible.
+        1.0 means a small map (normal size), lower means a bigger map.
+        """
+        pts = list(positions.values())
+        if len(pts) < 2:
+            return 1.0
+        min_dist = min(
+            math.dist(pts[i], pts[j])
+            for i in range(len(pts))
+            for j in range(i + 1, len(pts))
+        )
+        """ A zone circle may use at most ~35% of the closest gap."""
+        target_radius = min_dist * 0.35
+        return max(min(target_radius / self.ZONE_RADIUS, 1.0),
+                   self.ZONE_RADIUS_MIN / self.ZONE_RADIUS)
 
     def _resolve_drone_positions(
             self, drone: Drone,
@@ -282,20 +326,30 @@ class VisualPygame:
                 next_real = next(
                     (p for p in path[i + 1:] if p.x != -1), None)
                 if prev_real is not None and next_real is not None:
-                    resolved.append(_lerp(positions[prev_real.name],
-                                          positions[next_real.name], 0.5))
+                    resolved.append(
+                        VisualUtils.lerp(
+                            positions[prev_real.name],
+                            positions[next_real.name],
+                            0.5,
+                        )
+                    )
                     continue
             fallback = resolved[-1] if resolved else (0, 0)
             resolved.append(positions.get(zone.name, fallback))
         return resolved
 
-    # ---- Scene drawing ---------------------------------------------------
+    """---- Scene drawing ------------------------------------"""
 
     def _draw_graph(self, screen: pygame.Surface, zones: Dict[str, Zone],
                     positions: Dict[str, Point],
-                    font: pygame.font.Font) -> None:
-        """Draw every connection then every zone node with its label."""
+                    font: pygame.font.Font, scale: float = 1.0) -> None:
+        """Draw every connection then every zone node (scaled).
+
+        On a dense map (small `scale`) the nodes become small circles and
+        the texts are hidden so the drone paths remain readable.
+        """
         drawn_pairs = set()
+        compact = scale < self.COMPACT_SCALE
         for zone in zones.values():
             for conn in zone.connections:
                 pair = tuple(sorted([conn.zone_a.name, conn.zone_b.name]))
@@ -305,37 +359,46 @@ class VisualPygame:
                 a, b = positions[conn.zone_a.name], positions[conn.zone_b.name]
                 multi = conn.max_link_capacity > 1
                 pygame.draw.line(screen, (110, 116, 130), a, b,
-                                 4 if multi else 2)
-                if multi:
+                                 3 if multi else 2)
+                if multi and not compact:
                     cap_label = font.render(
                         f"x{conn.max_link_capacity}", True, (200, 200, 210))
-                    screen.blit(cap_label,
-                                cap_label.get_rect(center=_lerp(a, b, 0.5)))
+                    screen.blit(
+                        cap_label,
+                        cap_label.get_rect(
+                            center=VisualUtils.lerp(a, b, 0.5)
+                        ),
+                    )
 
         for zone in zones.values():
-            if zone.zone_type == ZoneType.BLOCKED:
-                continue
             pos = positions[zone.name]
-            label = font.render(zone.name, True, (20, 20, 24))
-            radius = max(self.ZONE_RADIUS, label.get_width() // 2 + 8)
+            radius = max(int(self.ZONE_RADIUS * scale), self.ZONE_RADIUS_MIN)
             if zone.role in ("start_hub", "end_hub"):
-                radius += 6
+                radius += max(int(6 * scale), 2)
+            ring_width = 3 if radius >= 14 else 2
             pygame.draw.circle(
                 screen, NAMED_COLORS.get(zone.color, NAMED_COLORS["none"]),
                 pos, radius)
             pygame.draw.circle(
-                screen, ZONE_TYPE_RING[zone.zone_type], pos, radius, width=3)
-            screen.blit(label, label.get_rect(center=pos))
-            if zone.max_drones != math.inf:
-                cap = font.render(
-                    f"{int(zone.max_drones)} max", True, PANEL_TEXT)
-                screen.blit(cap, cap.get_rect(
-                    midtop=(pos[0], pos[1] + radius + 4)))
+                screen, ZONE_TYPE_RING[zone.zone_type], pos, radius,
+                width=ring_width)
+
+            if compact:
+                continue
+
+            label = font.render(zone.name, True, (20, 20, 24))
+            if label.get_width() <= radius * 2 - 6:
+                screen.blit(label, label.get_rect(center=pos))
+            else:
+                label = font.render(zone.name, True, PANEL_TEXT)
+                screen.blit(label, label.get_rect(
+                    midbottom=(pos[0], pos[1] - radius - 2)))
 
     def _draw_drones(
             self, screen: pygame.Surface,
             drone_tracks: List[Tuple[Drone, List[Point]]],
-            tick: float, font: pygame.font.Font) -> int:
+            tick: float, font: pygame.font.Font,
+            scale: float = 1.0) -> int:
         """Draw every drone at its interpolated position for `tick`.
 
         Returns:
@@ -343,29 +406,33 @@ class VisualPygame:
         """
         delivered = 0
         total = max(len(drone_tracks), 1)
+        d_radius = max(int(self.DRONE_RADIUS * scale), self.DRONE_RADIUS_MIN)
+        ring = max(int(self.ZONE_RADIUS * scale), self.ZONE_RADIUS_MIN) + 14
+        show_label = scale >= self.COMPACT_SCALE
         for idx, (drone, track) in enumerate(drone_tracks):
             last = len(track) - 1
             index = min(int(tick), last)
             if index >= last:
                 delivered += 1
-                # Fan delivered drones out around the goal so they don't
-                # all stack exactly on top of one another.
                 angle = 2 * math.pi * idx / total
-                ring = self.ZONE_RADIUS + 22
                 pos = (track[last][0] + math.cos(angle) * ring,
                        track[last][1] + math.sin(angle) * ring)
             else:
-                frac = _ease_in_out(min(max(tick - index, 0.0), 1.0))
-                pos = _lerp(track[index], track[index + 1], frac)
+                frac = VisualUtils.ease_in_out(
+                    min(max(tick - index, 0.0), 1.0)
+                )
+                pos = VisualUtils.lerp(track[index], track[index + 1], frac)
             color = DRONE_PALETTE[(drone.drone_id - 1) % len(DRONE_PALETTE)]
-            pygame.draw.circle(screen, (0, 0, 0), pos, self.DRONE_RADIUS + 2)
-            pygame.draw.circle(screen, color, pos, self.DRONE_RADIUS)
-            label = font.render(f"D{drone.drone_id}", True, (255, 255, 255))
-            screen.blit(label, label.get_rect(
-                center=(pos[0], pos[1] - self.DRONE_RADIUS - 10)))
+            pygame.draw.circle(screen, (0, 0, 0), pos, d_radius + 2)
+            pygame.draw.circle(screen, color, pos, d_radius)
+            if show_label:
+                label = font.render(
+                    f"D{drone.drone_id}", True, (255, 255, 255))
+                screen.blit(label, label.get_rect(
+                    center=(pos[0], pos[1] - d_radius - 10)))
         return delivered
 
-    # ---- HUD drawing -----------------------------------------------------
+    """--- HUD drawing --------------------------------------------"""
 
     def _draw_keycap(self, screen: pygame.Surface, font: pygame.font.Font,
                      label: str, x: int, y: int, flash: float = 0.0) -> int:
@@ -385,7 +452,7 @@ class VisualPygame:
             out left to right without measuring text themselves.
         """
         text = font.render(label, True, KEYCAP_LABEL)
-        w = _keycap_width(font, label)
+        w = VisualUtils.keycap_width(font, label)
         h = text.get_height() + 10
 
         face = tuple(
@@ -411,30 +478,39 @@ class VisualPygame:
         bar_h = self.CONTROL_BAR_HEIGHT
         gap_entries, gap_key_label, gap_caps = 26, 8, 4
 
-        # Measure first so the whole row can be centred.
-        entries = []
+        """ Measure first so the whole row can be centred."""
+        entries: list[tuple[list[str], str, int]] = []
         for caps, desc in CONTROLS:
-            caps_w = sum(_keycap_width(fonts.key, c) + gap_caps
-                         for c in caps) - gap_caps
-            entries.append((caps, desc,
-                            caps_w + gap_key_label
-                            + fonts.small.size(desc)[0]))
+            caps_w = sum(
+                VisualUtils.keycap_width(fonts.key, cap) + gap_caps
+                for cap in caps
+            ) - gap_caps
+            entries.append((
+                caps,
+                desc,
+                caps_w + gap_key_label + fonts.small.size(desc)[0],
+            ))
 
-        def row_width() -> int:
-            return int(
-                sum(e[2] for e in entries)
-                + gap_entries * (len(entries) - 1)
-            )
-
-        while row_width() > self.WIDTH - 40 and len(entries) > 1:
+        while (
+            VisualUtils._control_row_width(entries, gap_entries)
+            > self.WIDTH - 40
+            and len(entries) > 1
+        ):
             entries.pop()
 
         top = self.HEIGHT - bar_h
-        _fill_alpha(screen, pygame.Rect(0, top, self.WIDTH, bar_h),
-                    (12, 13, 20, 225))
-        pygame.draw.line(screen, (70, 74, 92), (0, top), (self.WIDTH, top), 2)
+        VisualUtils.fill_alpha(
+            screen,
+            pygame.Rect(0, top, self.WIDTH, bar_h),
+            (12, 13, 20, 225),
+        )
+        pygame.draw.line(
+            screen, (70, 74, 92), (0, top), (self.WIDTH, top), 2
+        )
 
-        x = (self.WIDTH - row_width()) // 2
+        x = (
+            self.WIDTH - VisualUtils._control_row_width(entries, gap_entries)
+        ) // 2
         cap_y = top + 13
         for caps, desc, _ in entries:
             for cap in caps:
@@ -452,13 +528,13 @@ class VisualPygame:
         Toggled with H and shown automatically for the first few seconds
         so the controls are discovered without hunting for them.
         """
-        _fill_alpha(screen, screen.get_rect(), (0, 0, 0, 165))
+        VisualUtils.fill_alpha(screen, screen.get_rect(), (0, 0, 0, 165))
 
         row_h, panel_w = 44, 470
         panel_h = 118 + row_h * len(CONTROLS)
         panel = pygame.Rect((self.WIDTH - panel_w) // 2,
                             (self.HEIGHT - panel_h) // 2, panel_w, panel_h)
-        _fill_alpha(screen, panel, (22, 24, 34, 245))
+        VisualUtils.fill_alpha(screen, panel, (22, 24, 34, 245))
         pygame.draw.rect(screen, (90, 96, 120), panel, width=2,
                          border_radius=10)
 
@@ -485,13 +561,13 @@ class VisualPygame:
         """Draw the centred 'press SPACE to start' call to action."""
         label = fonts.title.render("Press", True, PANEL_TEXT)
         action = fonts.title.render("to start the replay", True, PANEL_TEXT)
-        cap_w = _keycap_width(fonts.key, "SPACE")
+        cap_w = VisualUtils.keycap_width(fonts.key, "SPACE")
         gap = 10
         total_w = label.get_width() + gap + cap_w + gap + action.get_width()
 
         box = pygame.Rect(0, 0, total_w + 56, 76)
         box.center = (self.WIDTH // 2, self.HEIGHT // 2)
-        _fill_alpha(screen, box, (18, 20, 30, 225))
+        VisualUtils.fill_alpha(screen, box, (18, 20, 30, 225))
         pygame.draw.rect(screen, KEYCAP_FLASH, box, width=2, border_radius=10)
 
         x, cy = box.left + 28, box.centery
@@ -505,7 +581,9 @@ class VisualPygame:
                   state: PlayerState, max_turn: int,
                   delivered: int, total_drones: int) -> None:
         """Draw the top status bar, the control legend and the help panel."""
-        _fill_alpha(screen, pygame.Rect(0, 0, self.WIDTH, 46), HUD_BG)
+        VisualUtils.fill_alpha(
+            screen, pygame.Rect(0, 0, self.WIDTH, 46), HUD_BG
+        )
 
         if not state.started:
             status = "ready"
@@ -528,11 +606,9 @@ class VisualPygame:
         if state.show_help:
             self._draw_help_overlay(screen, fonts)
         elif not state.started:
-            # Before the first SPACE, tell the user the replay is waiting
-            # on them rather than leaving a frozen-looking scene.
             self._draw_start_prompt(screen, fonts)
 
-    # ---- Input and state updates -----------------------------------------
+    """---- Input and state updates ----------------------------------"""
 
     def _handle_key(self, key: int, state: PlayerState,
                     max_turn: int, bg_count: int) -> None:
@@ -562,18 +638,17 @@ class VisualPygame:
             state.started = True
         elif key in (pygame.K_h, pygame.K_QUESTION, pygame.K_F1):
             state.show_help = not state.show_help
-            state.help_timer = 0.0  # a manual toggle cancels the auto-close
+            state.help_timer = 0.0
 
     def _update(self, state: PlayerState, dt: float,
                 max_turn: int, bg_count: int) -> None:
         """Advance flashes, help timer, playback and background rotation."""
-        # Fade each key highlight back out shortly after it was hit.
         for cap in list(state.flashes):
             state.flashes[cap] -= dt / self.KEY_FLASH_SECONDS
             if state.flashes[cap] <= 0:
                 del state.flashes[cap]
 
-        # Close the auto-shown help panel once the user has had time to read.
+        """Close the auto-shown help panel once user has had time to read"""
         if state.help_timer > 0:
             state.help_timer -= dt
             if state.help_timer <= 0:
@@ -586,7 +661,7 @@ class VisualPygame:
             if state.tick >= max_turn:
                 state.playing = False
 
-        # Auto-rotate the background every few turns, with a crossfade.
+        """Auto-rotate the background every few turns, with a crossfade."""
         if bg_count > 1:
             state.bg_timer += dt
             target = int(state.tick // self.BG_TURNS_PER_IMAGE) % bg_count
@@ -594,7 +669,7 @@ class VisualPygame:
                     and state.bg_timer > self.BG_CROSSFADE_SECONDS):
                 self._switch_background(state, target)
 
-    # ---- Main loop -------------------------------------------------------
+    """ ---- Main loop --------------------------------------------"""
 
     def run_pygame_visual(self, zones: Dict[str, Zone], drones: List[Drone],
                           max_len: int) -> None:
@@ -619,13 +694,14 @@ class VisualPygame:
 
         backgrounds = self._load_backgrounds()
         positions = self._compute_layout(zones)
+        scale = self._compute_scale(positions)
         drone_tracks = [
             (d, self._resolve_drone_positions(d, positions)) for d in drones]
         max_turn = max_len - 1
 
-        # The replay waits for the user instead of running off on its own:
+        """The replay waits for the user instead of running off on its own:
         # nothing moves until SPACE is pressed (or autoplay is enabled).
-        # The help panel opens by itself so the controls are discovered.
+        # The help panel opens by itself so the controls are discovered."""
         state = PlayerState(
             playing=self.autoplay, started=self.autoplay,
             help_timer=self.HELP_AUTOSHOW_SECONDS)
@@ -642,10 +718,12 @@ class VisualPygame:
             self._update(state, dt, max_turn, len(backgrounds))
 
             self._draw_background(screen, backgrounds, state)
-            _fill_alpha(screen, screen.get_rect(), (0, 0, 0, 70))
-            self._draw_graph(screen, zones, positions, fonts.small)
+            VisualUtils.fill_alpha(
+                screen, screen.get_rect(), (0, 0, 0, 70)
+            )
+            self._draw_graph(screen, zones, positions, fonts.small, scale)
             delivered = self._draw_drones(
-                screen, drone_tracks, state.tick, fonts.normal)
+                screen, drone_tracks, state.tick, fonts.normal, scale)
             self._draw_hud(
                 screen, fonts, state, max_turn, delivered, len(drones))
 
